@@ -261,11 +261,11 @@ pub struct Config {
     pub mini_hide_while_talking: bool,
     /// Hide the reminder at the foot of the menu of which keys switch it.
     pub hide_key_hint: bool,
-    /// Run on a game build this jukebox wasn't made for, as long as the
-    /// game's code still looks the same where the jukebox hooks it. Off by
-    /// default: a build the jukebox hasn't been checked against can crash
-    /// the game. For testing whether a game update needs a jukebox update;
-    /// only in the settings file, not in the menu.
+    /// Run even when the start-up check finds game fields, functions or
+    /// values that differ from what this jukebox was made for (they're
+    /// listed in the log). Off by default: reading them wrong can crash the
+    /// game. For testing whether a game update needs a jukebox update; only
+    /// in the settings file, not in the menu.
     pub allow_untested_build: bool,
     /// Hold Left Trigger and press the D-pad: left previous, right next, up
     /// play/pause, down stop.

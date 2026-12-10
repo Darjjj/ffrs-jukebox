@@ -62,11 +62,12 @@ https://github.com/user-attachments/assets/fd076333-e541-4f3c-b841-5f5bd7930dd5
 
 - FINAL FANTASY RESONANCE (Steam, Windows). Everything else is in the zip, including the ASI loader
   ([Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader)) that loads the jukebox.
-- Each jukebox version is made for one build of the game. After a game update, the jukebox stays off and
-  its menu says so until a jukebox update for the new build is out. If you'd rather try your luck, set
-  `allow_untested_build = true` in `ffrs_jukebox.toml`: the jukebox then runs when the game's code still
-  looks the same where it hooks in, with a warning in the menu. It can crash the game on a build that
-  changed more than that, so it's off by default.
+- Game updates: at every start the jukebox checks the game's own description of everything it relies on
+  (the game's sound, battle and map code). It runs on any game version where all of it still matches,
+  so most updates need no jukebox update. If something changed, the jukebox stays off and its menu says
+  so until a jukebox update is out. If you'd rather try your luck, set `allow_untested_build = true` in
+  `ffrs_jukebox.toml` to run it anyway, with a warning in the menu. That can crash the game, so it's off
+  by default.
 
 ## Install
 

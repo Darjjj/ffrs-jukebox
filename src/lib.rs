@@ -5,6 +5,7 @@ mod check;
 mod config;
 mod game;
 mod keys;
+mod layout;
 mod loudness;
 mod menu;
 mod player;
@@ -117,12 +118,12 @@ fn main(this_module: HMODULE) {
         config.game_build = build.clone();
         changed = true;
     }
-    // On the build this jukebox was made for, that list is the answer: it
-    // is what the song check finds there. The check can only run while no
-    // game song is playing, so for someone who plays game songs from the
-    // moment the game starts it would never finish; it's left for a build
-    // the jukebox doesn't know, and for "Check songs again".
-    if build == format!("{SUPPORTED_BUILD:#010X}") && config.checked_build != build {
+    // On a build whose songs were checked when this jukebox was made, that
+    // list is the answer: it is what the song check finds there. The check
+    // can only run while no game song is playing, so for someone who plays
+    // game songs from the moment the game starts it would never finish; it's
+    // left for a build the jukebox doesn't know, and for "Check songs again".
+    if SONGS_CHECKED_BUILDS.iter().any(|b| build == format!("{b:#010X}")) && config.checked_build != build {
         config.checked_build = build;
         changed = true;
     }
@@ -215,14 +216,13 @@ fn main(this_module: HMODULE) {
     }
 }
 
-/// The game build this jukebox was made for: the link time stamped in the
-/// exe's PE header, the same on every install of one build. The SDK's
-/// addresses and layouts (ProcessEvent, GObjects, GNames, every class) hold
-/// for this build only, so on any other the jukebox stays off rather than
-/// read the wrong memory. A game update means a jukebox update.
-const SUPPORTED_BUILD: u32 = 0x6A58_6B2F;
+/// Game builds whose songs with no audio are known (`state::KNOWN_SILENT`),
+/// by the link time stamped in the exe's PE header. On any other build the
+/// song check finds them. The jukebox itself runs on any build that passes
+/// [`layout::check`].
+const SONGS_CHECKED_BUILDS: [u32; 1] = [0x6A58_6B2F];
 
-/// The game isn't the build this jukebox was made for: the player never
+/// The game doesn't match what this jukebox relies on: the player never
 /// runs, and the overlay only says so (no playback, no controller hooks).
 pub static UNSUPPORTED: AtomicBool = AtomicBool::new(false);
 
@@ -242,10 +242,11 @@ fn game_image() -> Option<(usize, usize, u32)> {
 /// its entry. The ultrawide fix finds ProcessEvent by its first 0x55 bytes,
 /// so a hook there hides it. +0x8C is the `je` both paths reach (native via
 /// the jmp at +0x87, script by falling through +0x89), and nothing jumps into
-/// its middle. Only on the supported game build, and checked against the
-/// bytes too: on any other, the game itself is left alone (the overlay, hooked
-/// earlier, only shows that it needs an update), since hooking whatever lies
-/// there now would crash the game.
+/// its middle. Only once [`layout`] has found this build's addresses and
+/// found everything the jukebox relies on as it expects, and checked
+/// against the bytes too: otherwise the game itself is left alone (the
+/// overlay, hooked earlier, only shows that it needs an update), since
+/// reading or hooking the wrong memory would crash the game.
 fn hook_process_event() {
     const NEEDS_UPDATE: &str = "This version of the game isn't supported yet. Check for a jukebox update.";
     const OTHER_MOD: &str =
@@ -258,41 +259,46 @@ fn hook_process_event() {
     let Some((base, size, stamp)) = game_image() else {
         return unsupported("could not find the game's image", NEEDS_UPDATE);
     };
-    let known_build = stamp == SUPPORTED_BUILD;
-    if !known_build {
-        let why = format!("the game build is {stamp:#010X}, this jukebox was made for {SUPPORTED_BUILD:#010X}");
-        // Only by choice, in the settings file: the game's code is checked
-        // where the jukebox hooks it, but the rest of what it relies on
-        // (offsets into the game's objects) can't be, and may have moved.
+    log::info!("main: game build {stamp:#010X}");
+    if let Err(why) = layout::resolve_sdk(base) {
+        return unsupported(&why, NEEDS_UPDATE);
+    }
+    let (entry, vouched) = match layout::process_event(base) {
+        Ok(found) => found,
+        Err(why) => return unsupported(&why, NEEDS_UPDATE),
+    };
+    let wrong = layout::check();
+    if !wrong.is_empty() {
+        for w in &wrong {
+            log::error!("layout: {w}");
+        }
+        let why = format!("{} of the game's fields, functions or values differ from what this jukebox was made for", wrong.len());
+        // Only by choice, in the settings file.
         if !state::lock().config.allow_untested_build {
             return unsupported(&why, NEEDS_UPDATE);
         }
         log::warn!("main: {why}; running anyway (allow_untested_build), which may crash the game");
-        state::lock().notice = Some("Running on an untested game build (allow_untested_build): it may crash.".into());
+        state::lock().notice = Some("Running on a game version the jukebox doesn't match (allow_untested_build): it may crash.".into());
     }
-    if sdk::config::PROCESS_EVENT + 0x90 > size {
+    if entry < base || entry + 0x90 > base + size {
         return unsupported("ProcessEvent lies outside the game's image", NEEDS_UPDATE);
     }
-    let entry = (base + sdk::config::PROCESS_EVENT) as *mut u8;
+    let entry = entry as *mut u8;
     let at = |offset: usize, bytes: &[u8]| unsafe { std::slice::from_raw_parts(entry.add(offset), bytes.len()) } == bytes;
     let entry_ok = at(0x00, &[0x40, 0x55, 0x56, 0x57]);
     let inside_ok = at(0x87, &[0xEB, 0x03]) && at(0x8C, &[0x0F, 0x84]);
-    // On the build the jukebox was made for, the build stamp already says
-    // where ProcessEvent is. Its first bytes differing there means another
-    // mod hooked its entry first, which leaves the spot inside it as it was.
-    // On an untested build the first bytes are the only proof there is.
-    let process_event = if inside_ok && (entry_ok || known_build) {
+    // ProcessEvent's first bytes differing means another mod hooked its
+    // entry first, which leaves the spot inside it as it was.
+    let process_event = if inside_ok {
         if !entry_ok {
             log::info!("main: another mod has hooked ProcessEvent's entry; hooking inside it as usual");
         }
         unsafe { entry.add(0x8C) }
-    } else if entry_ok {
+    } else if vouched {
         log::warn!("main: ProcessEvent+0x8C not as expected, hooking its entry instead");
         entry
-    } else if known_build {
-        return unsupported("something else has changed ProcessEvent at its entry and inside", OTHER_MOD);
     } else {
-        return unsupported("ProcessEvent isn't where this jukebox expects it", NEEDS_UPDATE);
+        return unsupported("something else has changed ProcessEvent at its entry and inside", OTHER_MOD);
     };
     match MidHook::install(process_event, |_ctx| game::on_process_event()) {
         Ok(hook) => {

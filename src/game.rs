@@ -374,7 +374,7 @@ fn event_is_talk() -> bool {
 /// The battle UI's own flag. The encounter's battle group id is not usable:
 /// it keeps the last encounter's id after the battle ends.
 fn during_battle() -> bool {
-    let world = sdk::config::UWorld::GetWorld();
+    let world = crate::layout::world();
     if world.is_null() {
         return false;
     }
