@@ -1,8 +1,8 @@
 ﻿# Changelog
 
-## Unreleased
+## 1.9.0 - 2026-12-10
 
-- Works on the December 2026 game update.
+- Works with the December game update.
 - Game updates no longer switch the jukebox off by themselves. At start-up it finds the parts of the
   game that an update moves, and checks everything it relies on against the game's own description of
   it. It runs whenever all of that matches, and stays off (saying so in the menu) only when something
