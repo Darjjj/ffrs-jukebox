@@ -132,6 +132,25 @@ pub fn process_event(base: usize) -> Result<(usize, bool), String> {
     }
 }
 
+/// Waits until the game has made its engine object, which it does only once
+/// every module has loaded and described its classes, structs and enums.
+/// Before that the classes are listed but still empty (no fields, no
+/// functions) and the check would find none of it. On a slow start (a hard
+/// drive, a busy PC) that is still the case when the game's window appears.
+/// Returns how long it waited, or None if the engine didn't appear in time.
+pub fn wait_for_engine(limit: std::time::Duration) -> Option<std::time::Duration> {
+    let started = std::time::Instant::now();
+    loop {
+        if !sdk::Engine::UEngine::GetEngine().is_null() {
+            return Some(started.elapsed());
+        }
+        if started.elapsed() >= limit {
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+}
+
 /// The current world, by way of the engine's game viewport. (The SDK's
 /// `UWorld::GetWorld` reads GWorld at the dump's fixed address, which moves
 /// with every update.) Null until the game has a viewport and a world.

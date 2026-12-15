@@ -1,5 +1,11 @@
 ﻿# Changelog
 
+## 1.9.1 - 2026-12-15
+
+- Fixed the jukebox staying off with "This version of the game isn't supported yet" on PCs where the
+  game takes a while to start. Its start-up check ran before the game had finished loading, so
+  everything it looked for seemed missing. It now waits for the game to finish loading first.
+
 ## 1.9.0 - 2026-12-10
 
 - Works with the December game update.

@@ -267,7 +267,22 @@ fn hook_process_event() {
         Ok(found) => found,
         Err(why) => return unsupported(&why, NEEDS_UPDATE),
     };
-    let wrong = layout::check();
+    // The check needs the game fully loaded, which can be well after its
+    // window appears; checked too early, everything looks missing.
+    match layout::wait_for_engine(std::time::Duration::from_secs(180)) {
+        Some(waited) if waited.as_millis() >= 250 => log::info!("layout: waited {:.1}s for the game to finish loading", waited.as_secs_f32()),
+        Some(_) => {}
+        None => log::warn!("layout: the game's engine hasn't appeared after 180 s; checking anyway"),
+    }
+    let mut wrong = layout::check();
+    // In case something the jukebox uses is described a little later still.
+    for _ in 0..2 {
+        if wrong.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        wrong = layout::check();
+    }
     if !wrong.is_empty() {
         for w in &wrong {
             log::error!("layout: {w}");
